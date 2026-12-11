@@ -7,6 +7,8 @@ from collections.abc import Callable
 from app import repository
 from app.schemas import RateLimitResponse
 
+WINDOW_SIZE_SECONDS = 1
+
 
 class UnknownApiKey(Exception):
     """The API key does not belong to any user."""
@@ -24,11 +26,11 @@ def allow(
         user = repository.get_user(connection, api_key)
         if user is None:
             raise UnknownApiKey
-        if user["algorithm"] != "token_bucket":
-            raise NotImplementedError("sliding window log is task 5")
-
         # 3. Apply the limit; the clock is read after the lock, so times stay in order.
-        result = allow_token_bucket(connection, user, clock())
+        if user["algorithm"] == "token_bucket":
+            result = allow_token_bucket(connection, user, clock())
+        else:
+            result = allow_sliding_log(connection, user, clock())
     except Exception:
         connection.rollback()
         raise
@@ -55,4 +57,22 @@ def allow_token_bucket(
 
     # 3. Take one token.
     repository.save_bucket(connection, user["user_id"], quota - 1, now)
+    return RateLimitResponse(allowed=True)
+
+
+def allow_sliding_log(
+    connection: sqlite3.Connection, user: sqlite3.Row, now: float
+) -> RateLimitResponse:
+    """Allow the request if the last window holds fewer than max_limit requests."""
+    # 1. Count the allowed requests newer than one window ago.
+    count = repository.count_recent_requests(
+        connection, user["user_id"], now - WINDOW_SIZE_SECONDS
+    )
+
+    # 2. Reject without logging; with a 1s window the wait always rounds up to 1s.
+    if count >= user["max_limit"]:
+        return RateLimitResponse(allowed=False, retry_after=1)
+
+    # 3. Log this request.
+    repository.add_request_log(connection, user["user_id"], now)
     return RateLimitResponse(allowed=True)

@@ -29,6 +29,20 @@ def save_bucket(
     )
 
 
+def count_recent_requests(connection: sqlite3.Connection, user_id: str, since: float) -> int:
+    """Count the user's logged requests made after `since`."""
+    cursor = connection.execute(
+        "SELECT COUNT(*) FROM request_logs WHERE user_id = ? AND time > ?",
+        (user_id, since),
+    )
+    return cursor.fetchone()[0]
+
+
+def add_request_log(connection: sqlite3.Connection, user_id: str, time: float) -> None:
+    """Record one allowed request."""
+    connection.execute("INSERT INTO request_logs (user_id, time) VALUES (?, ?)", (user_id, time))
+
+
 def seed_users(connection: sqlite3.Connection, now: float) -> None:
     """Insert the two demo users, leaving any existing row unchanged."""
     connection.execute(
