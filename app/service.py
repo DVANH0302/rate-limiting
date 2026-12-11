@@ -14,10 +14,27 @@ class UnknownApiKey(Exception):
     """The API key does not belong to any user."""
 
 
+class DatabaseBusy(Exception):
+    """The database stayed locked longer than the timeout."""
+
+
 def allow(
     connection: sqlite3.Connection, api_key: str, clock: Callable[[], float]
 ) -> RateLimitResponse:
-    """Decide whether this key's request may continue, inside one locked transaction."""
+    """Decide whether this key's request may continue; raise DatabaseBusy on a lock timeout."""
+    try:
+        return allow_in_transaction(connection, api_key, clock)
+    except sqlite3.OperationalError as error:
+        # Only "busy" is expected; other database errors are real bugs and stay 500.
+        if error.sqlite_errorname.startswith("SQLITE_BUSY"):
+            raise DatabaseBusy from error
+        raise
+
+
+def allow_in_transaction(
+    connection: sqlite3.Connection, api_key: str, clock: Callable[[], float]
+) -> RateLimitResponse:
+    """Check the user and apply the limit inside one locked transaction."""
     # 1. Take the write lock, so no other request can read the same tokens.
     repository.begin_immediate(connection)
 
@@ -31,12 +48,12 @@ def allow(
             result = allow_token_bucket(connection, user, clock())
         else:
             result = allow_sliding_log(connection, user, clock())
+
+        # 4. Save the changes and release the lock.
+        connection.commit()
     except Exception:
         connection.rollback()
         raise
-
-    # 4. Save the changes and release the lock.
-    connection.commit()
     return result
 
 

@@ -30,9 +30,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan)
 
 
-def get_connection() -> Iterator[sqlite3.Connection]:
+def get_lock_timeout() -> float:
+    """Return the seconds to wait for the database lock; tests shorten it."""
+    return db.LOCK_TIMEOUT_SECONDS
+
+
+def get_connection(
+    lock_timeout: float = Depends(get_lock_timeout),
+) -> Iterator[sqlite3.Connection]:
     """Give each request its own database connection and close it afterwards."""
-    connection = db.connect(db.get_database_path())
+    connection = db.connect(db.get_database_path(), lock_timeout)
     try:
         yield connection
     finally:
@@ -56,7 +63,7 @@ def ping(
     connection: sqlite3.Connection = Depends(get_connection),
     clock: Callable[[], float] = Depends(get_clock),
 ) -> dict[str, str]:
-    """Answer "pong" within the limit; 401 for a bad API key, 429 over the limit."""
+    """Answer "pong" within the limit; 401 bad API key, 429 over the limit, 503 database busy."""
     # A missing header and an unknown key give the same response.
     if x_api_key is None:
         raise HTTPException(status_code=401, detail="invalid api key")
@@ -64,6 +71,8 @@ def ping(
         result = service.allow(connection, x_api_key, clock)
     except service.UnknownApiKey:
         raise HTTPException(status_code=401, detail="invalid api key")
+    except service.DatabaseBusy:
+        raise HTTPException(status_code=503, detail="service unavailable")
     if not result.allowed:
         raise HTTPException(
             status_code=429,
