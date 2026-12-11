@@ -29,7 +29,8 @@ def get_database_path() -> str:
 
 def connect(database_path: str) -> sqlite3.Connection:
     """Open a connection in autocommit mode, so transactions are only started explicitly."""
-    connection = sqlite3.connect(database_path, isolation_level=None)
+    # FastAPI may open and use one request's connection on different threads.
+    connection = sqlite3.connect(database_path, isolation_level=None, check_same_thread=False)
     # SQLite ignores REFERENCES unless this is turned on for each connection.
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
