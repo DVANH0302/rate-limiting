@@ -178,25 +178,25 @@ Do one at a time, in order.
 1. [x] Project setup: `uv` project, FastAPI app, `GET /health`
    - Acceptance criteria: AC1
    - Test: `uv run pytest tests/test_health.py -q`
-2. [ ] Database: connection, schema, seed at startup
+2. [x] Database: connection, schema, seed at startup
    - Acceptance criteria: AC2
    - Test: `uv run pytest tests/test_schema.py -q`
-3. [ ] `GET /ping` with API key check and token bucket (`RateLimitResponse`, `BEGIN IMMEDIATE`)
+3. [x] `GET /ping` with API key check and token bucket (`RateLimitResponse`, `BEGIN IMMEDIATE`)
    - Acceptance criteria: AC3-AC8
    - Test: `uv run pytest tests/test_token_bucket.py -q`
-4. [ ] Token bucket race test
+4. [x] Token bucket race test
    - Acceptance criteria: AC9
    - Test: `uv run pytest tests/test_token_bucket_race.py -q`
-5. [ ] Sliding window log
+5. [x] Sliding window log
    - Acceptance criteria: AC10-AC12, AC14
    - Test: `uv run pytest tests/test_sliding_log.py -q`
-6. [ ] Sliding window log race test
+6. [x] Sliding window log race test
    - Acceptance criteria: AC13
    - Test: `uv run pytest tests/test_sliding_log_race.py -q`
-7. [ ] Lock timeout returns 503
+7. [x] Lock timeout returns 503
    - Acceptance criteria: AC15
    - Test: `uv run pytest tests/test_lock_timeout.py -q`
-8. [ ] Background cleanup job
+8. [x] Background cleanup job
    - Acceptance criteria: AC16, AC17
    - Test: `uv run pytest tests/test_cleanup.py -q`
 

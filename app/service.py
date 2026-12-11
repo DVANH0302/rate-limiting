@@ -26,7 +26,7 @@ def allow(
         return allow_in_transaction(connection, api_key, clock)
     except sqlite3.OperationalError as error:
         # Only "busy" is expected; other database errors are real bugs and stay 500.
-        if error.sqlite_errorname.startswith("SQLITE_BUSY"):
+        if is_busy(error):
             raise DatabaseBusy from error
         raise
 
@@ -93,3 +93,17 @@ def allow_sliding_log(
     # 3. Log this request.
     repository.add_request_log(connection, user["user_id"], now)
     return RateLimitResponse(allowed=True)
+
+
+def cleanup_old_logs(connection: sqlite3.Connection, now: float) -> None:
+    """Delete log rows older than one window; skip this run if the database is locked."""
+    try:
+        repository.delete_logs_before(connection, now - WINDOW_SIZE_SECONDS)
+    except sqlite3.OperationalError as error:
+        if not is_busy(error):
+            raise
+
+
+def is_busy(error: sqlite3.OperationalError) -> bool:
+    """Tell whether SQLite gave up waiting for a lock."""
+    return error.sqlite_errorname.startswith("SQLITE_BUSY")

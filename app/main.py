@@ -1,6 +1,8 @@
 """FastAPI app and routes."""
 
+import logging
 import sqlite3
+import threading
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
@@ -8,6 +10,8 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Header, HTTPException
 
 from app import db, repository, service
+
+CLEANUP_INTERVAL_SECONDS = 1.0
 
 
 @asynccontextmanager
@@ -23,8 +27,37 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         connection.close()
 
-    # 3. Serve requests.
-    yield
+    # 3. Start the cleanup job with the same clock as requests (tests override it).
+    clock = app.dependency_overrides.get(get_clock, get_clock)()
+    stop = threading.Event()
+    cleanup = threading.Thread(
+        target=run_cleanup_loop, args=(db.get_database_path(), clock, stop), daemon=True
+    )
+    cleanup.start()
+
+    # 4. Serve requests, then stop the job at shutdown.
+    try:
+        yield
+    finally:
+        stop.set()
+        cleanup.join()
+
+
+def run_cleanup_loop(
+    database_path: str, clock: Callable[[], float], stop: threading.Event
+) -> None:
+    """Delete old request logs every interval until `stop` is set."""
+    # wait() returns True as soon as shutdown sets the event.
+    while not stop.wait(CLEANUP_INTERVAL_SECONDS):
+        try:
+            connection = db.connect(database_path)
+            try:
+                service.cleanup_old_logs(connection, clock())
+            finally:
+                connection.close()
+        except Exception:
+            # One failed run must not end the job for good.
+            logging.exception("request log cleanup failed")
 
 
 app = FastAPI(lifespan=lifespan)
