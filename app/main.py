@@ -2,7 +2,7 @@
 
 import sqlite3
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -39,6 +39,11 @@ def get_connection() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
+def get_clock() -> Callable[[], float]:
+    """Return the clock; tests replace it with a fake one."""
+    return time.time
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     """Report that the service is up."""
@@ -49,13 +54,20 @@ def health() -> dict[str, str]:
 def ping(
     x_api_key: str | None = Header(default=None),
     connection: sqlite3.Connection = Depends(get_connection),
+    clock: Callable[[], float] = Depends(get_clock),
 ) -> dict[str, str]:
-    """Answer "pong" to a known API key; 401 for a missing or unknown one."""
+    """Answer "pong" within the limit; 401 for a bad API key, 429 over the limit."""
     # A missing header and an unknown key give the same response.
     if x_api_key is None:
         raise HTTPException(status_code=401, detail="invalid api key")
     try:
-        service.check_api_key(connection, x_api_key)
+        result = service.allow(connection, x_api_key, clock)
     except service.UnknownApiKey:
         raise HTTPException(status_code=401, detail="invalid api key")
+    if not result.allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="rate limit exceeded",
+            headers={"Retry-After": str(result.retry_after)},
+        )
     return {"message": "pong"}

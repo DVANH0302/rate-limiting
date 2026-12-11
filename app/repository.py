@@ -3,10 +3,30 @@
 import sqlite3
 
 
-def get_user(connection: sqlite3.Connection, user_id: str) -> tuple | None:
+def begin_immediate(connection: sqlite3.Connection) -> None:
+    """Start a transaction that takes the write lock now, before any read."""
+    connection.execute("BEGIN IMMEDIATE")
+
+
+def get_user(connection: sqlite3.Connection, user_id: str) -> sqlite3.Row | None:
     """Return the user's row, or None if the user does not exist."""
-    cursor = connection.execute("SELECT user_id FROM users WHERE user_id = ?", (user_id,))
+    cursor = connection.cursor()
+    cursor.row_factory = sqlite3.Row
+    cursor.execute(
+        "SELECT user_id, algorithm, max_limit, quota, last_used FROM users WHERE user_id = ?",
+        (user_id,),
+    )
     return cursor.fetchone()
+
+
+def save_bucket(
+    connection: sqlite3.Connection, user_id: str, quota: float, last_used: float
+) -> None:
+    """Save a token bucket user's tokens and the time they were calculated."""
+    connection.execute(
+        "UPDATE users SET quota = ?, last_used = ? WHERE user_id = ?",
+        (quota, last_used, user_id),
+    )
 
 
 def seed_users(connection: sqlite3.Connection, now: float) -> None:
